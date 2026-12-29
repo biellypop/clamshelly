@@ -49,11 +49,34 @@ on run argv
 
 	tell application "Amphetamine"
 		if not running then launch
+		if (session is active) then
+			disable closed display mode
+			end session
+			delay 2
+		end if
 		start new session with options {duration:chosenHours, interval:hours, displaySleepAllowed:true}
 		enable closed display mode
 		set isActive to session is active
 		set cdmOn to closed display mode enabled
 	end tell
+
+	if isActive and cdmOn then
+		delay 1
+		set sd to do shell script "pmset -g 2>/dev/null | awk '/SleepDisabled/{print $2; exit}'"
+		if sd is not "1" then
+			tell application "Amphetamine"
+				disable closed display mode
+				end session
+				delay 2
+				start new session with options {duration:chosenHours, interval:hours, displaySleepAllowed:true}
+				enable closed display mode
+			end tell
+			delay 1
+			set sd to do shell script "pmset -g 2>/dev/null | awk '/SleepDisabled/{print $2; exit}'"
+		end if
+	else
+		set sd to "0"
+	end if
 
 	if startTailscale then
 		try

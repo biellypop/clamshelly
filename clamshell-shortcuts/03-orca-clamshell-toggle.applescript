@@ -59,6 +59,11 @@ on run
 
 		tell application "Amphetamine"
 			if not running then launch
+			if (session is active) then
+				disable closed display mode
+				end session
+				delay 2
+			end if
 			start new session with options {duration:chosenHours, interval:hours, displaySleepAllowed:true}
 			enable closed display mode
 			set isActive to session is active

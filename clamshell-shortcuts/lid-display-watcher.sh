@@ -107,6 +107,14 @@ enable_clamshell() {
   local mode hours
   mode=$(get_mode)
   hours=$(get_hours)
+
+  # End any existing session and wait 2s so Amphetamine Power Protect's
+  # disable script finishes before enable runs (prevents SleepDisabled staying 0).
+  if is_clamshell_active; then
+    disable_clamshell
+    sleep 2
+  fi
+
   if [[ "$mode" == "yolo" ]]; then
     osascript -e 'tell application "Amphetamine"
       if not running then launch

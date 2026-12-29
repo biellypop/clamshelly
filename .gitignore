@@ -1,0 +1,4 @@
+.DS_Store
+clamshell-shortcuts/logs/
+*.log
+*.scpt

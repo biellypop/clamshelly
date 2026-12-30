@@ -1,0 +1,2251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clamshell Spotlight Simulator</title>
+<style>
+  :root {
+    --cs-green: #22c55e;
+    --cs-blue: #3b82f6;
+    --cs-amber: #f59e0b;
+    --cs-purple: #a855f7;
+    --cs-red: #ef4444;
+    --cs-lid-angle: 0deg;
+    --cs-plug-x: 0px;
+    --cs-plug-rot: 0deg;
+    --cs-plug-y: 0px;
+    --cs-glass-bg: color-mix(in srgb, var(--card, #1c1c1e) 86%, transparent);
+    --cs-soft-border: var(--border, rgba(128, 128, 128, 0.24));
+    --cs-alu-top: #4b5563;
+    --cs-alu-mid: #334155;
+    --cs-alu-bot: #1f2937;
+    --cs-alu-edge: #64748b;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #0f1115);
+    color: var(--foreground, #f5f5f7);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif);
+    font-size: 14px;
+    line-height: 1.4;
+    overflow-x: hidden;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* ── 1. HERO MACBOOK STAGE ── */
+  .stage {
+    position: relative;
+    border-radius: calc(var(--radius, 12px) + 2px);
+    border: 1px solid var(--cs-soft-border);
+    background:
+      radial-gradient(ellipse 68% 58% at 50% 42%, color-mix(in srgb, var(--cs-blue) 12%, transparent), transparent 72%),
+      var(--card, #181a20);
+    padding: 52px 16px 18px;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .stage.is-armed-ac {
+    background:
+      radial-gradient(ellipse 68% 58% at 50% 46%, color-mix(in srgb, var(--cs-green) 16%, transparent), transparent 72%),
+      var(--card, #181a20);
+  }
+
+  .stage.is-yolo {
+    background:
+      radial-gradient(ellipse 68% 58% at 50% 46%, color-mix(in srgb, var(--cs-purple) 18%, transparent), transparent 72%),
+      var(--card, #181a20);
+  }
+
+  .stage.is-paused {
+    background:
+      radial-gradient(ellipse 68% 58% at 50% 46%, color-mix(in srgb, var(--cs-amber) 14%, transparent), transparent 72%),
+      var(--card, #181a20);
+  }
+
+  .stage.shake {
+    animation: cs-shake 0.36s cubic-bezier(.36,.07,.19,.97);
+  }
+
+  @keyframes cs-shake {
+    15%, 85% { transform: translateX(-4px); }
+    30%, 70% { transform: translateX(5px); }
+    50% { transform: translateX(-6px); }
+  }
+
+  /* Floating macOS-style toast */
+  .toast {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translate(-50%, -14px) scale(0.96);
+    opacity: 0;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 24px);
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--popover, #1e2028) 94%, transparent);
+    border: 1px solid var(--cs-soft-border);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    font-size: 12px;
+    color: var(--popover-foreground, var(--foreground, #f5f5f7));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 20;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+
+  .toast-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--cs-blue);
+  }
+  .toast.kind-ok .toast-dot { background: var(--cs-green); }
+  .toast.kind-yolo .toast-dot { background: var(--cs-purple); }
+  .toast.kind-warn .toast-dot { background: var(--cs-amber); }
+  .toast.kind-block .toast-dot { background: var(--cs-red); }
+  .toast b { font-weight: 600; }
+
+  /* Subtle top corner state pill (Dynamic Island-style morph) */
+  .stage-badge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--cs-soft-border);
+    background: color-mix(in srgb, var(--background, #0f1115) 78%, transparent);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground, #94a3b8);
+    transition: transform 0.36s cubic-bezier(0.22, 1.35, 0.36, 1), border-color 0.25s ease, color 0.25s ease, background 0.25s ease;
+    z-index: 8;
+  }
+  .stage-badge.morph {
+    transform: scale(1.08);
+  }
+
+  .stage-badge .led {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--muted-foreground, #64748b);
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .stage-badge.reachable {
+    color: var(--foreground, #f5f5f7);
+    border-color: color-mix(in srgb, var(--cs-green) 42%, var(--cs-soft-border));
+  }
+  .stage-badge.reachable .led {
+    background: var(--cs-green);
+    box-shadow: 0 0 8px var(--cs-green);
+    animation: cs-blink 2s ease-in-out infinite;
+  }
+
+  .stage-badge.asleep {
+    color: var(--cs-blue);
+    border-color: color-mix(in srgb, var(--cs-blue) 40%, var(--cs-soft-border));
+  }
+  .stage-badge.asleep .led {
+    background: var(--cs-blue);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--cs-blue) 60%, transparent);
+  }
+
+  @keyframes cs-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+
+  /* Rig layout: spacious stage so the hanging MagSafe rope drapes naturally */
+  .rig {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: clamp(228px, 52vw, 276px);
+    margin: 0 auto;
+    max-width: 560px;
+  }
+
+  /* Reachability signal waves (when closed/screen-off & awake) */
+  .signal-waves {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    width: 240px;
+    height: 110px;
+    transform: translateX(-50%);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    z-index: 1;
+  }
+
+  .stage.show-waves .signal-waves { opacity: 1; }
+
+  .wave {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    border-radius: 999px;
+    border: 1.5px solid var(--cs-green);
+    transform: translateX(-50%) scale(0.5);
+    opacity: 0;
+    animation: cs-wave 2.6s ease-out infinite;
+  }
+  .wave.w1 { width: 220px; height: 96px; animation-delay: 0s; }
+  .wave.w2 { width: 220px; height: 96px; animation-delay: 0.85s; }
+  .wave.w3 { width: 220px; height: 96px; animation-delay: 1.7s; }
+
+  .stage.is-yolo .wave { border-color: var(--cs-purple); }
+
+  @keyframes cs-wave {
+    0% { transform: translate(-50%, 0) scale(0.88); opacity: 0.65; }
+    100% { transform: translate(-50%, -26px) scale(1.26); opacity: 0; }
+  }
+
+  /* Sleep Zzz particles */
+  .zzz-layer {
+    position: absolute;
+    right: calc(50% - 122px);
+    bottom: 42px;
+    width: 56px;
+    height: 92px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    z-index: 9;
+  }
+  .stage.is-asleep .zzz-layer { opacity: 1; }
+
+  .z-glyph {
+    position: absolute;
+    left: 10px;
+    bottom: 0;
+    font-weight: 700;
+    color: var(--cs-blue);
+    opacity: 0;
+    animation: cs-zzz 3.2s ease-out infinite;
+  }
+  .z-glyph.z1 { font-size: 13px; animation-delay: 0s; }
+  .z-glyph.z2 { font-size: 17px; animation-delay: 1.05s; left: 22px; }
+  .z-glyph.z3 { font-size: 21px; animation-delay: 2.1s; left: 32px; }
+
+  @keyframes cs-zzz {
+    0% { opacity: 0; transform: translate(0, 0) scale(0.85); }
+    20% { opacity: 0.9; }
+    85% { opacity: 0.5; }
+    100% { opacity: 0; transform: translate(12px, -68px) scale(1.1); }
+  }
+
+  /* MacBook 3D Assembly (scales fluidly down to 360px phones) */
+  .macbook {
+    position: relative;
+    width: clamp(180px, 54vw, 268px);
+    padding-bottom: 18px;
+    z-index: 4;
+  }
+
+  .lid-viewport {
+    position: relative;
+    width: 100%;
+    height: clamp(114px, 34vw, 168px);
+    perspective: 1100px;
+    perspective-origin: 50% 52%;
+  }
+
+  /* iPhone Duo-style fluid spring hinge */
+  .lid-hinge {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 100%;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--cs-lid-angle));
+    transition: transform 0.62s cubic-bezier(0.22, 1.08, 0.36, 1);
+    cursor: ns-resize;
+    touch-action: none;
+  }
+
+  .lid-hinge.dragging {
+    transition: none;
+    cursor: grabbing;
+  }
+
+  /* Front face (Display + Bezel) */
+  .lid-front, .lid-back {
+    position: absolute;
+    inset: 0;
+    border-radius: 13px 13px 4px 4px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .lid-front {
+    background: #0a0c10;
+    border: 2px solid #475569;
+    padding: 8px 8px 10px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Back aluminum face (seen as the lid folds FORWARD onto the keyboard) */
+  .lid-back {
+    background: linear-gradient(180deg, #64748b 0%, #475569 30%, #2d3748 100%);
+    border: 2px solid #74849a;
+    transform: rotateX(180deg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.28), 0 6px 18px rgba(0,0,0,0.45);
+  }
+
+  .lid-back::after {
+    content: "";
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.34), rgba(255,255,255,0.06));
+    opacity: 0.5;
+  }
+
+  /* Camera notch */
+  .notch {
+    position: absolute;
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 44px;
+    height: 8px;
+    border-radius: 0 0 5px 5px;
+    background: #050608;
+    z-index: 3;
+  }
+
+  /* Lid grab pill hint */
+  .lid-grip {
+    position: absolute;
+    top: -13px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--muted-foreground, #64748b);
+    opacity: 0.48;
+    transition: opacity 0.2s ease, width 0.2s ease;
+  }
+  .lid-hinge:hover .lid-grip, .lid-hinge.dragging .lid-grip {
+    opacity: 0.9;
+    width: 56px;
+  }
+
+  /* Screen interior with iPhone Always-On style dim/blur crossfade + wake sheen */
+  .screen {
+    position: relative;
+    flex: 1;
+    border-radius: 6px 6px 2px 2px;
+    overflow: hidden;
+    background: linear-gradient(145deg, #0b1220 0%, #172554 46%, #0f172a 100%);
+    transition: background 0.38s ease, filter 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .screen::after {
+    content: "";
+    position: absolute;
+    inset: -20%;
+    background: linear-gradient(115deg, transparent 36%, rgba(255,255,255,0.22) 48%, rgba(255,255,255,0.06) 54%, transparent 64%);
+    transform: translateX(-120%);
+    pointer-events: none;
+  }
+
+  .screen.wake-sheen::after {
+    animation: cs-sheen 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes cs-sheen {
+    0% { transform: translateX(-110%); opacity: 0; }
+    20% { opacity: 1; }
+    100% { transform: translateX(115%); opacity: 0; }
+  }
+
+  .screen.is-off {
+    background: #050608;
+    filter: brightness(0.45);
+  }
+
+  .screen-ui {
+    position: absolute;
+    inset: 0;
+    padding: 12px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transform: scale(1);
+    transition: opacity 0.22s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+  }
+
+  .screen.is-off .screen-ui {
+    opacity: 0;
+    transform: scale(0.95);
+    filter: blur(2px);
+  }
+
+  .mini-menubar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.78);
+    letter-spacing: 0.02em;
+  }
+
+  .mini-window {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 6px;
+    padding: 7px 8px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .mini-dots {
+    display: flex;
+    gap: 3px;
+    margin-bottom: 6px;
+  }
+  .mini-dots i {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.28);
+  }
+  .mini-dots i:nth-child(1) { background: #ef4444; }
+  .mini-dots i:nth-child(2) { background: #f59e0b; }
+  .mini-dots i:nth-child(3) { background: #22c55e; }
+
+  .mini-line {
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255,255,255,0.22);
+    margin-bottom: 4px;
+  }
+  .mini-line.accent { background: rgba(59, 130, 246, 0.65); width: 64%; }
+  .mini-line.green { background: rgba(34, 197, 94, 0.68); width: 48%; }
+  .mini-line.purple { background: rgba(168, 85, 247, 0.7); width: 56%; }
+  .mini-line.short { width: 38%; margin-bottom: 0; }
+
+  .screen-status-pill {
+    align-self: center;
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+    font-size: 9px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.88);
+    background: rgba(255,255,255,0.12);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .screen-off-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: rgba(255,255,255,0.34);
+    opacity: 0;
+    transition: opacity 0.18s ease 0.14s;
+    pointer-events: none;
+  }
+  .screen.is-off .screen-off-hint { opacity: 1; }
+  .screen.lid-closed .screen-off-hint { opacity: 0; }
+
+  /* MacBook Base Chassis — shadow tightens smoothly when lid closes */
+  .base {
+    position: relative;
+    width: 112%;
+    left: -6%;
+    height: 15px;
+    margin-top: -1px;
+    border-radius: 2px 2px 10px 10px;
+    background: linear-gradient(180deg, var(--cs-alu-edge) 0%, var(--cs-alu-top) 22%, var(--cs-alu-mid) 72%, var(--cs-alu-bot) 100%);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255,255,255,0.28);
+    transition: box-shadow 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 6;
+  }
+  .stage.is-closed .base {
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255,255,255,0.24);
+  }
+
+  .base-notch {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 44px;
+    height: 4px;
+    border-radius: 0 0 4px 4px;
+    background: rgba(0,0,0,0.42);
+  }
+
+  /* Subtle MagSafe port glow on left side of base */
+  .port-dot {
+    position: absolute;
+    left: 0;
+    top: 5px;
+    width: 4px;
+    height: 5px;
+    border-radius: 1px 0 0 1px;
+    background: #0f172a;
+    transition: box-shadow 0.2s ease, background 0.2s ease;
+  }
+  .rig.plugged .port-dot {
+    background: var(--cs-green);
+    box-shadow: 0 0 10px var(--cs-green);
+  }
+
+  /* Full-stage braided SVG rope + free-swinging MagSafe ID-lace plug */
+  .cable-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 7;
+  }
+
+  .cable-shadow {
+    fill: none;
+    stroke: rgba(0, 0, 0, 0.5);
+    stroke-width: 8.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cable-outer {
+    fill: none;
+    stroke: #3f4754;
+    stroke-width: 7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cable-jacket {
+    fill: none;
+    stroke: #cbd5e1;
+    stroke-width: 4.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cable-sheen {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.72);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cable-anchor {
+    fill: #475569;
+    stroke: rgba(255, 255, 255, 0.28);
+    stroke-width: 1;
+  }
+
+  /* Authentic Apple MagSafe 3 connector silhouette */
+  .rope-plug {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 54px;
+    height: 46px;
+    margin: -23px 0 0 -27px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+    z-index: 14;
+  }
+
+  .rope-plug.dragging { cursor: grabbing; }
+
+  .rope-plug .magsafe-plug {
+    position: relative;
+    width: 34px;
+    height: 14px;
+    border-radius: 3px 2px 2px 3px;
+    background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 26%, #94a3b8 62%, #475569 100%);
+    border: 1px solid rgba(15, 23, 42, 0.48);
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.72), inset -1px 0 0 rgba(255, 255, 255, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 7px;
+  }
+
+  /* Tapered braided strain-relief collar entering the rear of MagSafe 3 */
+  .rope-plug .magsafe-plug::before {
+    content: "";
+    position: absolute;
+    left: -13px;
+    top: 2px;
+    width: 13px;
+    height: 8px;
+    clip-path: polygon(0 26%, 100% 0, 100% 100%, 0 74%);
+    background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 55%, #475569 100%);
+  }
+
+  /* Flat recessed magnetic chrome tip + subtle gold contact strip (visible when unplugged) */
+  .rope-plug .magsafe-plug::after {
+    content: "";
+    position: absolute;
+    right: -4px;
+    top: 2px;
+    width: 4px;
+    height: 8px;
+    border-radius: 0 1.5px 1.5px 0;
+    background: linear-gradient(180deg, #64748b 0%, #fbbf24 30%, #f59e0b 50%, #fbbf24 70%, #64748b 100%);
+    box-shadow: inset 1px 0 0 rgba(15, 23, 42, 0.55);
+  }
+
+  .stage.is-plugged .rope-plug .magsafe-plug::after {
+    opacity: 0.25;
+  }
+
+  .rope-plug .magsafe-led {
+    width: 7px;
+    height: 3.5px;
+    border-radius: 999px;
+    background: #334155;
+    box-shadow: inset 0 0 1px rgba(0, 0, 0, 0.6);
+    transition: background 0.22s ease, box-shadow 0.22s ease;
+  }
+
+  .stage.is-plugged .rope-plug .magsafe-led {
+    background: var(--cs-green);
+    box-shadow: 0 0 9px var(--cs-green), 0 0 3px #bbf7d0;
+  }
+
+  .rope-plug.snap-pop .magsafe-led {
+    box-shadow: 0 0 16px 4px var(--cs-green);
+  }
+
+  .rope-plug:hover .magsafe-plug { filter: brightness(1.08); }
+
+  .port-hint {
+    position: absolute;
+    left: -10px;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    transform: translateY(-50%) scale(0.7);
+    border-radius: 999px;
+    border: 1.5px solid var(--cs-green);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.2s ease;
+  }
+  .stage.near-port .port-hint {
+    opacity: 0.9;
+    transform: translateY(-50%) scale(1.1);
+  }
+
+  .drag-tip {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-foreground, #8b95a5);
+    opacity: 0.8;
+    pointer-events: none;
+    z-index: 8;
+  }
+
+  @media (max-width: 480px) {
+    .stage { padding: 66px 12px 14px; }
+    .toast { top: 40px; font-size: 11px; padding: 5px 10px; }
+    .stage-badge { top: 10px; right: 10px; font-size: 10.5px; }
+    .drag-tip { top: 12px; left: 10px; font-size: 10px; }
+    .rig { height: clamp(210px, 56vw, 240px); padding-left: 42px; }
+    .chip { padding: 7px 10px; font-size: 11.5px; }
+    .sp-input { font-size: 16px; }
+    .stage-controls { margin-top: 18px; }
+  }
+
+  /* Quick tactile interaction hint row directly under laptop */
+  .stage-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+    position: relative;
+    z-index: 12;
+  }
+
+  .phys-btn {
+    appearance: none;
+    border: 1px solid var(--cs-soft-border);
+    background: color-mix(in srgb, var(--background, #0f1115) 72%, transparent);
+    color: var(--foreground, #f5f5f7);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+  }
+
+  .phys-btn:hover {
+    background: var(--accent, #262a33);
+    color: var(--accent-foreground, #ffffff);
+  }
+  .phys-btn:active { transform: scale(0.97); }
+  .phys-btn.on {
+    border-color: color-mix(in srgb, var(--cs-green) 52%, var(--cs-soft-border));
+  }
+
+  /* Docked dynamic safeguard progress bar (only visible when active) */
+  .safeguard {
+    display: none;
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--cs-soft-border);
+    background: color-mix(in srgb, var(--background, #0f1115) 80%, transparent);
+    font-size: 12px;
+  }
+  .safeguard.active { display: block; }
+
+  .safeguard-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .safeguard-label {
+    font-weight: 600;
+    color: var(--foreground, #f5f5f7);
+  }
+
+  .sg-btn {
+    appearance: none;
+    border: 1px solid var(--cs-soft-border);
+    background: var(--muted, #272a32);
+    color: var(--foreground, #f5f5f7);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .sg-btn:hover { background: var(--accent, #333842); }
+
+  .sg-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--muted, #272a32);
+    overflow: hidden;
+  }
+
+  .sg-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--cs-blue);
+    transition: width 0.1s linear;
+  }
+  .safeguard.kind-green .sg-fill { background: var(--cs-green); }
+  .safeguard.kind-amber .sg-fill { background: var(--cs-amber); }
+  .safeguard.kind-purple .sg-fill { background: var(--cs-purple); }
+
+  /* ── 2. SPOTLIGHT / RAYCAST COMMAND BAR ── */
+  .spotlight {
+    border-radius: calc(var(--radius, 12px) + 2px);
+    border: 1px solid var(--cs-soft-border);
+    background: var(--cs-glass-bg);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    overflow: hidden;
+  }
+
+  .sp-input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--cs-soft-border);
+  }
+
+  .sp-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--muted-foreground, #94a3b8);
+    flex-shrink: 0;
+  }
+
+  .sp-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--foreground, #f5f5f7);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  .sp-input::placeholder {
+    color: var(--muted-foreground, #7c8594);
+  }
+
+  .kbd {
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted-foreground, #94a3b8);
+    background: var(--muted, #272a32);
+    border: 1px solid var(--cs-soft-border);
+    border-radius: 5px;
+    padding: 2px 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+  }
+  .kbd.flash {
+    background: var(--primary, #f5f5f7);
+    color: var(--primary-foreground, #0f1115);
+    transform: scale(0.92);
+  }
+
+  /* Live match preview row */
+  .sp-match {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    background: color-mix(in srgb, var(--accent, #262a33) 65%, transparent);
+    border-bottom: 1px solid var(--cs-soft-border);
+    min-height: 44px;
+  }
+
+  .sp-match-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .sp-emoji {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--muted, #272a32);
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .sp-match-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground, #f5f5f7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sp-match-sub {
+    font-size: 11.5px;
+    color: var(--muted-foreground, #94a3b8);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Easy tap chips underneath */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .chip {
+    appearance: none;
+    border: 1px solid var(--cs-soft-border);
+    background: var(--background, #0f1115);
+    color: var(--foreground, #f5f5f7);
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+  }
+
+  .chip span.cl {
+    font-family: var(--font-sans, -apple-system, sans-serif);
+    font-weight: 500;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #94a3b8);
+  }
+
+  .chip:hover {
+    background: var(--accent, #262a33);
+    color: var(--accent-foreground, #ffffff);
+  }
+  .chip:active { transform: scale(0.95); }
+  .chip.active {
+    background: var(--primary, #f5f5f7);
+    color: var(--primary-foreground, #0f1115);
+    border-color: transparent;
+  }
+  .chip.active span.cl { color: inherit; opacity: 0.78; }
+  .chip.yolo:hover { border-color: color-mix(in srgb, var(--cs-purple) 60%, var(--cs-soft-border)); }
+
+  /* ── 3. COMPACT STATUS STRIP ── */
+  .hud {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  @media (max-width: 580px) {
+    .hud { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  .stat {
+    padding: 8px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--cs-soft-border);
+    background: var(--card, #181a20);
+    min-width: 0;
+  }
+
+  .stat-k {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--muted-foreground, #8b95a5);
+    margin-bottom: 2px;
+  }
+
+  .stat-v {
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--foreground, #f5f5f7);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stat-v.green { color: var(--cs-green); }
+  .stat-v.blue { color: var(--cs-blue); }
+  .stat-v.amber { color: var(--cs-amber); }
+  .stat-v.purple { color: var(--cs-purple); }
+
+  /* Collapsible details drawer (cs / ch / history.log) */
+  details.drawer {
+    border-radius: 10px;
+    border: 1px solid var(--cs-soft-border);
+    background: var(--card, #181a20);
+    overflow: hidden;
+  }
+
+  details.drawer > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 9px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted-foreground, #94a3b8);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details.drawer > summary::-webkit-details-marker { display: none; }
+  details.drawer > summary:hover {
+    color: var(--foreground, #f5f5f7);
+    background: color-mix(in srgb, var(--accent, #262a33) 50%, transparent);
+  }
+
+  .drawer-body {
+    border-top: 1px solid var(--cs-soft-border);
+    padding: 10px 12px 12px;
+  }
+
+  .tabs {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--muted, #272a32);
+    padding: 3px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+  }
+
+  .tab-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground, #94a3b8);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: var(--background, #0f1115);
+    color: var(--foreground, #f5f5f7);
+  }
+
+  pre.term {
+    margin: 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--background, #0f1115);
+    border: 1px solid var(--cs-soft-border);
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--foreground, #e2e8f0);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lid-hinge, .cable-btn, .toast, .sg-fill, .screen, .screen-ui, .base, .stage-badge { transition: none !important; }
+    .wave, .z-glyph, .stage-badge .led, .stage.shake, .screen.wake-sheen::after { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 1. HERO INTERACTIVE MACBOOK AIR -->
+  <section class="stage" id="stage">
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      <span class="toast-dot"></span>
+      <span id="toast-text"></span>
+    </div>
+
+    <div class="drag-tip">Drag lid ⇅ · Swing plug 🔌</div>
+
+    <div class="stage-badge" id="stage-badge">
+      <span class="led"></span>
+      <span id="stage-badge-text">Awake</span>
+    </div>
+
+    <div class="rig plugged" id="rig">
+      <!-- Reachability waves -->
+      <div class="signal-waves" aria-hidden="true">
+        <div class="wave w1"></div>
+        <div class="wave w2"></div>
+        <div class="wave w3"></div>
+      </div>
+
+      <!-- Sleep Zzz -->
+      <div class="zzz-layer" aria-hidden="true">
+        <span class="z-glyph z1">z</span>
+        <span class="z-glyph z2">Z</span>
+        <span class="z-glyph z3">Z</span>
+      </div>
+
+      <!-- MacBook Air 3D assembly -->
+      <div class="macbook">
+        <div class="lid-viewport">
+          <div class="lid-hinge" id="lid-hinge" role="button" tabindex="0" aria-label="Slide down to close lid, slide up to open lid, or tap to toggle">
+            <div class="lid-grip" aria-hidden="true"></div>
+            <div class="lid-front">
+              <div class="notch"></div>
+              <div class="screen" id="screen">
+                <div class="screen-ui">
+                  <div class="mini-menubar">
+                    <span>Orca</span>
+                    <span id="mini-batt">80% ⚡</span>
+                  </div>
+                  <div class="mini-window">
+                    <div class="mini-dots"><i></i><i></i><i></i></div>
+                    <div class="mini-line accent" id="mini-accent"></div>
+                    <div class="mini-line"></div>
+                    <div class="mini-line short"></div>
+                  </div>
+                  <div class="screen-status-pill" id="screen-pill">Normal Mac</div>
+                </div>
+                <div class="screen-off-hint" id="screen-off-hint">DISPLAY OFF</div>
+              </div>
+            </div>
+            <div class="lid-back"></div>
+          </div>
+        </div>
+        <div class="base">
+          <div class="base-notch"></div>
+          <div class="port-dot" id="port-dot"></div>
+          <div class="port-hint" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-stage smooth 3D braided MagSafe cable + free-swinging plug -->
+    <svg class="cable-svg" id="cable-svg" aria-hidden="true">
+      <path class="cable-shadow" id="cable-shadow" d=""></path>
+      <path class="cable-outer" id="cable-outer" d=""></path>
+      <path class="cable-jacket" id="cable-jacket" d=""></path>
+      <path class="cable-sheen" id="cable-sheen" d=""></path>
+      <circle class="cable-anchor" id="cable-anchor" cx="0" cy="0" r="7"></circle>
+    </svg>
+    <button type="button" class="rope-plug" id="rope-plug" aria-label="Drag or tap MagSafe charger plug" title="Drag & swing like an ID lace, or tap to plug/unplug">
+      <span class="magsafe-plug"><span class="magsafe-led"></span></span>
+    </button>
+
+    <div class="stage-controls">
+      <button type="button" class="phys-btn" id="lid-btn">↓ Slide down / Close lid</button>
+      <button type="button" class="phys-btn on" id="power-btn">⚡ Unplug charger</button>
+    </div>
+
+    <!-- Active safeguard bar (appears only during timer / debounce / sleep check) -->
+    <div class="safeguard" id="safeguard">
+      <div class="safeguard-row">
+        <span class="safeguard-label" id="sg-label"></span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span id="sg-time" style="font-family:var(--font-mono,monospace);font-size:11px;color:var(--muted-foreground,#94a3b8);"></span>
+          <button type="button" class="sg-btn" id="sg-action" style="display:none;"></button>
+        </div>
+      </div>
+      <div class="sg-track"><div class="sg-fill" id="sg-fill"></div></div>
+    </div>
+  </section>
+
+  <!-- 2. SPOTLIGHT / RAYCAST COMMAND BAR -->
+  <section class="spotlight" aria-label="Raycast Spotlight Simulator">
+    <form class="sp-input-row" id="sp-form" autocomplete="off">
+      <svg class="sp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7"></circle>
+        <path d="m20 20-3.5-3.5"></path>
+      </svg>
+      <input class="sp-input" id="sp-input" type="text" placeholder="Tap a command below or type (co, cy, cf…)" aria-label="Spotlight command input">
+      <span class="kbd" id="sp-hotkey">⌘ Space</span>
+    </form>
+
+    <div class="sp-match" id="sp-match">
+      <div class="sp-match-left">
+        <div class="sp-emoji" id="sp-emoji">☕</div>
+        <div style="min-width:0;">
+          <div class="sp-match-title" id="sp-title">Clamshell ON</div>
+          <div class="sp-match-sub" id="sp-sub">AC-only 8h timer · resets after lid open 5s</div>
+        </div>
+      </div>
+      <span class="kbd" id="sp-enter">↵</span>
+    </div>
+
+    <div class="chips" id="chips">
+      <button type="button" class="chip" data-cmd="co">co <span class="cl">8h ON</span></button>
+      <button type="button" class="chip" data-cmd="co 4">co 4 <span class="cl">4h</span></button>
+      <button type="button" class="chip" data-cmd="cd">cd <span class="cl">Screen OFF</span></button>
+      <button type="button" class="chip" data-cmd="ct">ct <span class="cl">Toggle</span></button>
+      <button type="button" class="chip yolo" data-cmd="cy">cy <span class="cl">YOLO</span></button>
+      <button type="button" class="chip" data-cmd="cf">cf <span class="cl">OFF</span></button>
+      <button type="button" class="chip" data-cmd="cs">cs <span class="cl">Status</span></button>
+      <button type="button" class="chip" data-cmd="ch">ch <span class="cl">Help</span></button>
+    </div>
+  </section>
+
+  <!-- 3. COMPACT STATUS STRIP -->
+  <section class="hud" aria-label="Live status summary">
+    <div class="stat"><div class="stat-k">Mode</div><div class="stat-v" id="st-mode">OFF</div></div>
+    <div class="stat"><div class="stat-k">Lid</div><div class="stat-v" id="st-lid">Open</div></div>
+    <div class="stat"><div class="stat-k">Power</div><div class="stat-v green" id="st-power">AC · 80%</div></div>
+    <div class="stat"><div class="stat-k">SleepDis.</div><div class="stat-v" id="st-sd">0</div></div>
+    <div class="stat"><div class="stat-k">Remote</div><div class="stat-v green" id="st-remote">Reachable</div></div>
+    <div class="stat"><div class="stat-k">Timer</div><div class="stat-v" id="st-timer">—</div></div>
+  </section>
+
+  <!-- 4. COLLAPSIBLE CS / CH / HISTORY LOG -->
+  <details class="drawer" id="drawer">
+    <summary>
+      <span>▸ Status (<code>cs</code>) · Help (<code>ch</code>) · History Log</span>
+      <span style="font-size:11px;">GC: 14d / 500 lines</span>
+    </summary>
+    <div class="drawer-body">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="cs">cs Status</button>
+        <button type="button" class="tab-btn" data-tab="ch">ch Help</button>
+        <button type="button" class="tab-btn" data-tab="log">history.log</button>
+      </div>
+      <pre class="term" id="drawer-term"></pre>
+    </div>
+  </details>
+
+</div>
+
+<script>
+const CONF = {
+  TIMED_HOURS: 8,
+  LID_RESET_DEBOUNCE_SECONDS: 5,
+  OFF_SLEEP_WAIT_SECONDS: 3,
+  UNPLUG_DISARM_MINUTES: 30,
+  LOG_RETENTION_DAYS: 14,
+  LOG_MAX_LINES: 500
+};
+
+const CMD_META = {
+  "co":   { emoji: "☕", title: "Clamshell ON",          sub: "AC-only 8h timer · resets after lid open 5s" },
+  "co 4": { emoji: "☕", title: "Clamshell ON (4h)",     sub: "Custom 4h override · resets to 4h on lid open" },
+  "cd":   { emoji: "🌑", title: "Clamshell Display OFF", sub: "Same as co + turns screen off immediately" },
+  "ct":   { emoji: "🔄", title: "Clamshell Toggle",      sub: "Stops co/cy; or starts timed co (8h default)" },
+  "cy":   { emoji: "🚀", title: "Clamshell YOLO",        sub: "NO TIMER · open ventilated desk only" },
+  "cf":   { emoji: "😴", title: "Clamshell OFF",         sub: "Stops all helpers · 3s check · sleeps if closed" },
+  "cs":   { emoji: "📊", title: "Clamshell Status",      sub: "Live mode, lid, SleepDisabled, blockers & log" },
+  "ch":   { emoji: "❓", title: "Clamshell Help",        sub: "Cheat-sheet of all 7 aliases & clamshell.conf" }
+};
+
+const state = {
+  mode: "off",          // off | timed | yolo
+  armed: false,
+  paused: false,
+  lidOpen: true,
+  plugged: true,
+  screenOff: false,
+  asleep: false,
+  sleepDisabled: 0,
+  hours: CONF.TIMED_HOURS,
+  secondsLeft: 0,
+  unplugSecsLeft: 0,
+  lidAngle: 0,          // 0 = open, -84 = folded forward flat onto keyboard
+  typing: false,
+  drawerTab: "cs",
+  log: [],
+  busyPhase: null,      // null | "debounce" | "sleepwait" | "restart"
+  busyProgress: 0
+};
+
+let timers = {
+  tick: null,
+  toast: null,
+  typing: null,
+  phase: null
+};
+
+const el = id => document.getElementById(id);
+
+function nowAmPm() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const da = String(d.getDate()).padStart(2, "0");
+  let h = d.getHours();
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  const s = String(d.getSeconds()).padStart(2, "0");
+  return `${y}-${mo}-${da} ${String(h).padStart(2, "0")}:${mi}:${s} ${ap}`;
+}
+
+function logEvent(evt, details) {
+  const line = details ? `${nowAmPm()} | ${evt} | ${details}` : `${nowAmPm()} | ${evt}`;
+  state.log.push(line);
+  if (state.log.length > 20) state.log.shift();
+  renderDrawer();
+}
+
+function toast(title, msg, kind = "ok") {
+  const t = el("toast");
+  t.className = `toast kind-${kind} show`;
+  el("toast-text").innerHTML = `<b>${title}:</b> ${msg}`;
+  clearTimeout(timers.toast);
+  timers.toast = setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+function clearPhase() {
+  clearInterval(timers.phase);
+  timers.phase = null;
+  state.busyPhase = null;
+  state.busyProgress = 0;
+}
+
+function runPhase(kind, totalSecs, labelText, onDone) {
+  clearPhase();
+  state.busyPhase = kind;
+  const start = Date.now();
+  const totalMs = totalSecs * 1000;
+  const sg = el("safeguard");
+  sg.className = `safeguard active ${kind === "debounce" ? "kind-green" : kind === "sleepwait" ? "kind-amber" : "kind-purple"}`;
+  el("sg-label").textContent = labelText;
+  el("sg-action").style.display = "none";
+  el("sg-fill").style.width = "0%";
+  el("sg-time").textContent = `${totalSecs.toFixed(1)}s`;
+
+  timers.phase = setInterval(() => {
+    const elapsed = Date.now() - start;
+    const pct = Math.min(100, (elapsed / totalMs) * 100);
+    const rem = Math.max(0, (totalMs - elapsed) / 1000);
+    el("sg-fill").style.width = `${pct}%`;
+    el("sg-time").textContent = `${rem.toFixed(1)}s`;
+    if (elapsed >= totalMs) {
+      clearPhase();
+      render();
+      onDone();
+    }
+  }, 60);
+}
+
+function setLidAngle(deg) {
+  state.lidAngle = Math.max(-84, Math.min(0, deg));
+  el("lid-hinge").style.setProperty("--cs-lid-angle", `${state.lidAngle}deg`);
+}
+
+function fmtHMS(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+function applyClosedLidBehavior() {
+  clearPhase();
+  if (state.armed && !state.paused && state.plugged) {
+    state.screenOff = true;
+    state.asleep = false;
+    logEvent("LID_CLOSE_DISP_OFF", `mode=${state.mode}`);
+    toast("Lid Closed", "Display OFF · Mac stays awake on AC", state.mode === "yolo" ? "yolo" : "ok");
+  } else {
+    state.screenOff = true;
+    state.asleep = true;
+    logEvent("SLEEP_NOW", `lid=Closed sleep_disabled=0`);
+    toast("Orca Clamshell OFF", "Lid closed — Mac is asleep", "info");
+  }
+  render();
+}
+
+function applyOpenLidBehavior() {
+  const wasClosed = !state.lidOpen;
+  state.lidOpen = true;
+  state.asleep = false;
+  state.screenOff = false;
+  setLidAngle(0);
+  if (wasClosed) {
+    const scr = el("screen");
+    scr.classList.remove("wake-sheen");
+    void scr.offsetWidth;
+    scr.classList.add("wake-sheen");
+  }
+
+  if (wasClosed && state.armed && !state.paused && state.plugged && state.mode === "timed") {
+    render();
+    runPhase("debounce", CONF.LID_RESET_DEBOUNCE_SECONDS, `Lid open — confirming ${CONF.LID_RESET_DEBOUNCE_SECONDS}s before timer reset`, () => {
+      if (state.lidOpen && state.armed && !state.paused && state.plugged && state.mode === "timed") {
+        state.secondsLeft = state.hours * 3600;
+        logEvent("LID_OPEN_RESET", `mode=timed hours=${state.hours} debounce=${CONF.LID_RESET_DEBOUNCE_SECONDS}s`);
+        toast("Orca Clamshell Reset", `Timer restarted for a fresh ${state.hours}h`, "ok");
+        render();
+      }
+    });
+    return;
+  }
+  render();
+}
+
+function toggleLid(open) {
+  const targetOpen = typeof open === "boolean" ? open : !state.lidOpen;
+  if (targetOpen) {
+    applyOpenLidBehavior();
+  } else {
+    if (state.busyPhase === "debounce") {
+      clearPhase();
+      toast("Reset Cancelled", "Lid closed within 5s — no race", "warn");
+    }
+    state.lidOpen = false;
+    setLidAngle(-84);
+    applyClosedLidBehavior();
+  }
+}
+
+function startTimedSession(hours, forceScreenOff = false) {
+  if (!state.plugged) {
+    el("stage").classList.remove("shake");
+    void el("stage").offsetWidth;
+    el("stage").classList.add("shake");
+    logEvent("CO_BLOCKED", "reason=battery batt=80%");
+    toast("Orca Clamshell BLOCKED", "Plug in MagSafe first (AC-only)", "block");
+    render();
+    return;
+  }
+
+  const doEnable = () => {
+    state.mode = "timed";
+    state.armed = true;
+    state.paused = false;
+    state.hours = hours;
+    state.secondsLeft = hours * 3600;
+    state.unplugSecsLeft = 0;
+    state.asleep = false;
+    state.sleepDisabled = 1;
+    state.screenOff = forceScreenOff || !state.lidOpen;
+    logEvent(forceScreenOff ? "CD_ON" : "CO_ON", `mode=timed hours=${hours} batt=80%`);
+    toast("Orca Clamshell ON", `${hours}h timer (resets on lid open) · AC Power`, "ok");
+    render();
+  };
+
+  if (state.armed && !state.paused) {
+    state.sleepDisabled = 0;
+    render();
+    runPhase("restart", 2, "Ending old session (2s Power Protect gap)", doEnable);
+  } else {
+    doEnable();
+  }
+}
+
+function startYolo() {
+  if (!state.plugged) {
+    el("stage").classList.remove("shake");
+    void el("stage").offsetWidth;
+    el("stage").classList.add("shake");
+    logEvent("CY_BLOCKED", "reason=battery batt=80%");
+    toast("Orca Clamshell BLOCKED", "Plug in MagSafe for YOLO mode", "block");
+    render();
+    return;
+  }
+
+  const doEnable = () => {
+    state.mode = "yolo";
+    state.armed = true;
+    state.paused = false;
+    state.secondsLeft = 0;
+    state.unplugSecsLeft = 0;
+    state.asleep = false;
+    state.sleepDisabled = 1;
+    state.screenOff = !state.lidOpen;
+    logEvent("CY_ON", "mode=yolo batt=80%");
+    toast("Orca Clamshell YOLO", "NO TIMER — open ventilated desk only!", "yolo");
+    render();
+  };
+
+  if (state.armed && !state.paused) {
+    state.sleepDisabled = 0;
+    render();
+    runPhase("restart", 2, "Ending old session (2s Power Protect gap)", doEnable);
+  } else {
+    doEnable();
+  }
+}
+
+function turnOff(evtName = "CF_OFF", note = "Normal sleep restored") {
+  clearPhase();
+  state.armed = false;
+  state.paused = false;
+  state.mode = "off";
+  state.secondsLeft = 0;
+  state.unplugSecsLeft = 0;
+  state.sleepDisabled = 0;
+
+  if (!state.lidOpen) {
+    logEvent(evtName, "result=WAITING_POWER_PROTECT");
+    render();
+    runPhase("sleepwait", CONF.OFF_SLEEP_WAIT_SECONDS, `Power Protect check (${CONF.OFF_SLEEP_WAIT_SECONDS}s) → SleepDisabled = 0`, () => {
+      state.asleep = true;
+      state.screenOff = true;
+      logEvent("SLEEP_NOW", "lid=Closed sleep_disabled=0 ext_display=no");
+      toast("Orca Clamshell OFF", "Lid closed — sleeping now", "info");
+      render();
+    });
+  } else {
+    state.asleep = false;
+    state.screenOff = false;
+    logEvent(evtName, "result=OK_NORMAL");
+    toast("Orca Clamshell OFF", note, "info");
+    render();
+  }
+}
+
+function togglePlug(plug) {
+  const next = typeof plug === "boolean" ? plug : !state.plugged;
+  if (next === state.plugged) return;
+  state.plugged = next;
+
+  if (!next) {
+    // Unplugged
+    if (state.armed && !state.paused) {
+      state.paused = true;
+      state.sleepDisabled = 0;
+      state.unplugSecsLeft = CONF.UNPLUG_DISARM_MINUTES * 60;
+      logEvent("UNPLUG_PAUSE", `mode=${state.mode} auto_disarm=${CONF.UNPLUG_DISARM_MINUTES}m`);
+      if (!state.lidOpen) {
+        render();
+        runPhase("sleepwait", CONF.OFF_SLEEP_WAIT_SECONDS, `Unplugged — ${CONF.OFF_SLEEP_WAIT_SECONDS}s Power Protect check → Sleep`, () => {
+          state.asleep = true;
+          state.screenOff = true;
+          logEvent("SLEEP_NOW", "reason=unplug lid=Closed");
+          toast("Orca Clamshell PAUSED", `Sleeping · auto-disarms in ${CONF.UNPLUG_DISARM_MINUTES}m`, "warn");
+          render();
+        });
+        return;
+      }
+      toast("Orca Clamshell PAUSED", `Normal battery sleep · auto-disarms in ${CONF.UNPLUG_DISARM_MINUTES}m`, "warn");
+    } else {
+      toast("MagSafe Unplugged", "Running on battery (normal defaults)", "info");
+    }
+  } else {
+    // Plugged back in
+    if (state.armed && state.paused) {
+      clearPhase();
+      state.paused = false;
+      state.unplugSecsLeft = 0;
+      state.sleepDisabled = 1;
+      state.asleep = false;
+      if (state.mode === "timed") state.secondsLeft = state.hours * 3600;
+      state.screenOff = !state.lidOpen;
+      logEvent("AC_RESUME", `mode=${state.mode}`);
+      toast(
+        state.mode === "yolo" ? "Orca Clamshell YOLO" : "Orca Clamshell ON",
+        state.mode === "yolo" ? "AC back — desk mode resumed" : `AC back — ${state.hours}h resumed`,
+        state.mode === "yolo" ? "yolo" : "ok"
+      );
+    } else {
+      toast("MagSafe Connected", "AC Power · capped at 80% by batt", "ok");
+    }
+  }
+  render();
+}
+
+function execCommand(raw) {
+  const cmd = raw.trim().toLowerCase();
+  if (!cmd) return;
+  if (cmd === "co") return startTimedSession(CONF.TIMED_HOURS, false);
+  if (cmd.startsWith("co ")) {
+    const h = parseInt(cmd.slice(3).trim(), 10);
+    if (!Number.isInteger(h) || h < 1) {
+      toast("Orca Clamshell BLOCKED", "Enter a positive whole number (e.g. co 4)", "block");
+      return;
+    }
+    return startTimedSession(h, false);
+  }
+  if (cmd === "cd") return startTimedSession(CONF.TIMED_HOURS, true);
+  if (cmd === "cy") return startYolo();
+  if (cmd === "cf") return turnOff("CF_OFF");
+  if (cmd === "ct") return state.armed ? turnOff("CT_OFF") : startTimedSession(CONF.TIMED_HOURS, false);
+  if (cmd === "cs") {
+    state.drawerTab = "cs";
+    el("drawer").open = true;
+    renderDrawer();
+    toast("Clamshell Status", "Showing live cs snapshot below", "info");
+    return;
+  }
+  if (cmd === "ch") {
+    state.drawerTab = "ch";
+    el("drawer").open = true;
+    renderDrawer();
+    toast("Clamshell Help", "Showing alias cheat-sheet below", "info");
+    return;
+  }
+  toast("Unknown command", `Try co, co 4, cd, ct, cy, cf, cs, or ch`, "warn");
+}
+
+function updateMatchPreview(text) {
+  const key = text.trim().toLowerCase();
+  let meta = CMD_META[key];
+  if (!meta && key.startsWith("co ")) {
+    const h = key.slice(3).trim();
+    meta = { emoji: "☕", title: `Clamshell ON (${h || "?"}h)`, sub: `Custom ${h || "?"}h timer · resets on lid open` };
+  }
+  if (!meta) {
+    meta = CMD_META["co"];
+    for (const [k, v] of Object.entries(CMD_META)) {
+      if (key && k.startsWith(key)) { meta = v; break; }
+    }
+  }
+  el("sp-emoji").textContent = meta.emoji;
+  el("sp-title").textContent = meta.title;
+  el("sp-sub").textContent = meta.sub;
+}
+
+function typeAndRun(cmd) {
+  if (state.typing) return;
+  state.typing = true;
+  const input = el("sp-input");
+  const enter = el("sp-enter");
+  input.value = "";
+  updateMatchPreview(cmd);
+
+  document.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c.dataset.cmd === cmd));
+
+  let i = 0;
+  clearInterval(timers.typing);
+  timers.typing = setInterval(() => {
+    i++;
+    input.value = cmd.slice(0, i);
+    updateMatchPreview(input.value);
+    if (i >= cmd.length) {
+      clearInterval(timers.typing);
+      enter.classList.add("flash");
+      setTimeout(() => {
+        enter.classList.remove("flash");
+        state.typing = false;
+        execCommand(cmd);
+      }, 220);
+    }
+  }, 55);
+}
+
+function renderDrawer() {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === state.drawerTab));
+  let out = "";
+  if (state.drawerTab === "cs") {
+    const modeLabel = !state.armed
+      ? "OFF (plain Mac defaults)"
+      : state.paused
+        ? `PAUSED (${state.mode} — waiting for AC)`
+        : state.mode === "yolo"
+          ? "yolo (NO TIMER — open desk only)"
+          : `timed (${state.hours}h, resets after lid open ${CONF.LID_RESET_DEBOUNCE_SECONDS}s)`;
+    const secLeft = state.armed && !state.paused
+      ? (state.mode === "yolo" ? 0 : state.secondsLeft)
+      : -3;
+    out =
+`=== ${nowAmPm()} ===
+Mode:          ${modeLabel}
+Defaults:      timed=${CONF.TIMED_HOURS}h | debounce=${CONF.LID_RESET_DEBOUNCE_SECONDS}s | off_wait=${CONF.OFF_SLEEP_WAIT_SECONDS}s | unplug=${CONF.UNPLUG_DISARM_MINUTES}m
+Amphetamine:   active=${state.armed && !state.paused}, closedDisplay=${state.armed && !state.paused}, secondsLeft=${secLeft}
+Lid State:     AppleClamshellState=${state.lidOpen ? "No (Open)" : "Yes (Closed)"}
+SleepDisabled: ${state.sleepDisabled}
+Watcher:       ${state.armed ? (state.paused ? "waiting for AC" : "running") : "stopped"}
+Power:         ${state.plugged ? "AC Power (80% cap)" : "Battery"}
+Remote:        ${state.asleep ? "Unreachable (sleeping)" : "Reachable (Tailscale / Orca / RustDesk)"}`;
+  } else if (state.drawerTab === "ch") {
+    out =
+`co [hours]   Timed Clamshell ON (default ${CONF.TIMED_HOURS}h, resets on lid open ${CONF.LID_RESET_DEBOUNCE_SECONDS}s)
+cd           Same as co + turns display OFF immediately
+ct           Toggle ON/OFF (stops co or cy; starts ${CONF.TIMED_HOURS}h co)
+cy           Clamshell YOLO — NO TIMER (open ventilated desk ONLY)
+cf           OFF — stops all helpers, waits ${CONF.OFF_SLEEP_WAIT_SECONDS}s, sleeps if closed
+cs           Live status + AM/PM history log
+ch           This help sheet
+
+Unplug rule: pauses + sleeps immediately if closed; auto-disarms after ${CONF.UNPLUG_DISARM_MINUTES}m.
+Log GC:      keeps ${CONF.LOG_RETENTION_DAYS} days / max ${CONF.LOG_MAX_LINES} lines (history.log).`;
+  } else {
+    out = state.log.length ? state.log.join("\n") : "(no events yet — tap a command above)";
+  }
+  el("drawer-term").textContent = out;
+}
+
+function render() {
+  const stage = el("stage");
+  const rig = el("rig");
+  const screen = el("screen");
+  const badge = el("stage-badge");
+
+  const awakeClosedOrScreenOff = state.armed && !state.paused && !state.asleep && state.screenOff;
+
+  stage.classList.toggle("is-armed-ac", state.armed && !state.paused && state.mode === "timed");
+  stage.classList.toggle("is-yolo", state.armed && !state.paused && state.mode === "yolo");
+  stage.classList.toggle("is-paused", state.armed && state.paused);
+  stage.classList.toggle("is-asleep", state.asleep);
+  stage.classList.toggle("is-closed", !state.lidOpen);
+  stage.classList.toggle("is-plugged", state.plugged);
+  stage.classList.toggle("show-waves", awakeClosedOrScreenOff);
+
+  if (typeof syncRopeTarget === "function") syncRopeTarget();
+
+  rig.classList.toggle("plugged", state.plugged);
+  screen.classList.toggle("is-off", state.screenOff || state.asleep);
+  screen.classList.toggle("lid-closed", !state.lidOpen);
+  el("screen-off-hint").textContent = state.asleep ? "ASLEEP" : "DISPLAY OFF";
+  el("mini-batt").textContent = state.plugged ? "80% ⚡" : "80%";
+
+  const accent = el("mini-accent");
+  accent.className = "mini-line " + (
+    state.mode === "yolo" ? "purple" :
+    (state.armed && !state.paused) ? "green" : "accent"
+  );
+
+  el("screen-pill").textContent =
+    state.armed && !state.paused
+      ? (state.mode === "yolo" ? "YOLO · NO TIMER" : `Clamshell · ${state.hours}h`)
+      : state.paused ? "Paused (Battery)" : "Normal Mac";
+
+  const prevBadgeText = el("stage-badge-text").textContent;
+  if (state.asleep) {
+    badge.className = "stage-badge asleep";
+    el("stage-badge-text").textContent = "Asleep";
+  } else if (awakeClosedOrScreenOff) {
+    badge.className = "stage-badge reachable";
+    el("stage-badge-text").textContent = "Awake · Reachable";
+  } else {
+    badge.className = "stage-badge reachable";
+    el("stage-badge-text").textContent = "Awake";
+  }
+  if (el("stage-badge-text").textContent !== prevBadgeText) {
+    badge.classList.add("morph");
+    clearTimeout(timers.badgeMorph);
+    timers.badgeMorph = setTimeout(() => badge.classList.remove("morph"), 220);
+  }
+
+  el("lid-btn").textContent = state.lidOpen ? "↓ Slide down / Close lid" : "↑ Slide up / Open lid";
+  el("power-btn").textContent = state.plugged ? "⚡ Unplug charger" : "🔌 Plug in MagSafe";
+  el("power-btn").classList.toggle("on", state.plugged);
+
+  // Status strip
+  const mEl = el("st-mode");
+  if (!state.armed) { mEl.textContent = "OFF"; mEl.className = "stat-v"; }
+  else if (state.paused) { mEl.textContent = "Paused"; mEl.className = "stat-v amber"; }
+  else if (state.mode === "yolo") { mEl.textContent = "YOLO"; mEl.className = "stat-v purple"; }
+  else { mEl.textContent = `timed ${state.hours}h`; mEl.className = "stat-v green"; }
+
+  el("st-lid").textContent = state.lidOpen ? "Open" : "Closed";
+  el("st-power").textContent = state.plugged ? "AC · 80%" : "Battery";
+  el("st-power").className = `stat-v ${state.plugged ? "green" : "amber"}`;
+  el("st-sd").textContent = String(state.sleepDisabled);
+  el("st-sd").className = `stat-v ${state.sleepDisabled ? "green" : ""}`;
+  el("st-remote").textContent = state.asleep ? "Sleeping" : "Reachable";
+  el("st-remote").className = `stat-v ${state.asleep ? "blue" : "green"}`;
+  el("st-timer").textContent =
+    state.armed && !state.paused
+      ? (state.mode === "yolo" ? "∞" : fmtHMS(state.secondsLeft))
+      : state.paused ? fmtHMS(state.unplugSecsLeft) : "—";
+
+  // Persistent safeguard strip when no transient animation is running
+  if (!state.busyPhase) {
+    const sg = el("safeguard");
+    const actBtn = el("sg-action");
+    if (state.armed && !state.paused && state.mode === "timed") {
+      sg.className = "safeguard active kind-green";
+      el("sg-label").textContent = "Timed session remaining (resets on lid open)";
+      el("sg-time").textContent = fmtHMS(state.secondsLeft);
+      el("sg-fill").style.width = `${(state.secondsLeft / (state.hours * 3600)) * 100}%`;
+      actBtn.style.display = "inline-block";
+      actBtn.textContent = "Fast-forward expiry";
+      actBtn.onclick = () => turnOff("EXPIRY_OFF", "Timer expired — normal sleep restored");
+    } else if (state.armed && !state.paused && state.mode === "yolo") {
+      sg.className = "safeguard active kind-purple";
+      el("sg-label").textContent = "YOLO desk mode — NO TIMER (keep ventilated)";
+      el("sg-time").textContent = "∞";
+      el("sg-fill").style.width = "100%";
+      actBtn.style.display = "none";
+    } else if (state.armed && state.paused) {
+      sg.className = "safeguard active kind-amber";
+      el("sg-label").textContent = `Paused on battery — auto-disarms after ${CONF.UNPLUG_DISARM_MINUTES}m`;
+      el("sg-time").textContent = fmtHMS(state.unplugSecsLeft);
+      el("sg-fill").style.width = `${(state.unplugSecsLeft / (CONF.UNPLUG_DISARM_MINUTES * 60)) * 100}%`;
+      actBtn.style.display = "inline-block";
+      actBtn.textContent = "Skip +30m";
+      actBtn.onclick = () => {
+        state.unplugSecsLeft = 0;
+        turnOff("UNPLUG_DISARM", "Unplugged 30m — disarmed back to defaults");
+      };
+    } else {
+      sg.className = "safeguard";
+      actBtn.style.display = "none";
+    }
+  }
+
+  renderDrawer();
+}
+
+/* ── Pointer drag on MacBook lid (slide down to close, up to open) ── */
+const hinge = el("lid-hinge");
+let drag = null;
+
+hinge.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  drag = { id: e.pointerId, startY: e.clientY, startAngle: state.lidAngle, moved: false };
+  hinge.classList.add("dragging");
+  try { hinge.setPointerCapture(e.pointerId); } catch (_) {}
+});
+
+hinge.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dy = e.clientY - drag.startY;
+  if (Math.abs(dy) > 5) drag.moved = true;
+  // Dragging down (positive dy) folds lid FORWARD closed (-84deg); dragging up opens (0deg)
+  setLidAngle(drag.startAngle - dy * 0.65);
+});
+
+function finishDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const wasMoved = drag.moved;
+  const finalAngle = state.lidAngle;
+  drag = null;
+  hinge.classList.remove("dragging");
+  if (!wasMoved) {
+    toggleLid();
+  } else {
+    toggleLid(finalAngle > -42);
+  }
+}
+hinge.addEventListener("pointerup", finishDrag);
+hinge.addEventListener("pointercancel", finishDrag);
+hinge.addEventListener("keydown", e => {
+  if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (e.key === "ArrowDown") toggleLid(false);
+    else if (e.key === "ArrowUp") toggleLid(true);
+    else toggleLid();
+  }
+});
+
+/* ── Verlet rope physics for long braided MagSafe cable (ID-lace feel) ── */
+const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stageEl = el("stage");
+const ropePlug = el("rope-plug");
+const portDot = el("port-dot");
+const cableShadow = el("cable-shadow");
+const cableOuter = el("cable-outer");
+const cableJacket = el("cable-jacket");
+const cableSheen = el("cable-sheen");
+const cableAnchorEl = el("cable-anchor");
+
+const ROPE_N = 14;
+const SNAP_DIST = 54;
+const MAGNET_DIST = 72;
+const GRAVITY = 0.58;
+const DAMPING = 0.90;
+
+let ropeNodes = [];
+let ropeAnchor = { x: 0, y: 120 };
+let ropePort = { x: 240, y: 210 };
+let ropeSegLen = 18;
+let ropeFloorY = 260;
+let ropeRaf = null;
+let ropeIdleFrames = 0;
+let plugDrag = null;
+let lastPlugAngleDeg = 0;
+
+function measureRopeGeometry() {
+  const sr = stageEl.getBoundingClientRect();
+  const pr = portDot.getBoundingClientRect();
+  if (sr.width < 10 || sr.height < 10) return false;
+  ropePort = {
+    x: (pr.left - sr.left) - 18,
+    y: (pr.top - sr.top) + pr.height / 2
+  };
+  ropeAnchor = {
+    x: 0,
+    y: Math.max(76, Math.min(ropePort.y - 44, sr.height * 0.44))
+  };
+  const ctrlEl = document.querySelector(".stage-controls");
+  if (ctrlEl) {
+    const cr = ctrlEl.getBoundingClientRect();
+    ropeFloorY = Math.max(ropePort.y + 8, (cr.top - sr.top) - 10);
+  } else {
+    ropeFloorY = sr.height - 16;
+  }
+  const dx = ropePort.x - ropeAnchor.x;
+  const dy = ropePort.y - ropeAnchor.y;
+  const dist = Math.hypot(dx, dy);
+  // Relaxed, natural hanging drape (not snug or stretched!)
+  const totalLen = Math.max(175, dist * 1.18);
+  ropeSegLen = totalLen / (ROPE_N - 1);
+  cableAnchorEl.setAttribute("cx", ropeAnchor.x.toFixed(1));
+  cableAnchorEl.setAttribute("cy", ropeAnchor.y.toFixed(1));
+  return true;
+}
+
+function initRope() {
+  if (!measureRopeGeometry()) return;
+  ropeNodes = [];
+  const endX = state.plugged ? ropePort.x : ropeAnchor.x + Math.min(ropeSegLen * 9, (ropePort.x - ropeAnchor.x) * 0.62);
+  const endY = state.plugged ? ropePort.y : ropePort.y + 2;
+  for (let i = 0; i < ROPE_N; i++) {
+    const t = i / (ROPE_N - 1);
+    const sag = Math.sin(t * Math.PI) * (state.plugged ? 64 : 68);
+    const x = ropeAnchor.x + (endX - ropeAnchor.x) * t;
+    const y = ropeAnchor.y + (endY - ropeAnchor.y) * t + sag;
+    ropeNodes.push({ x, y, ox: x, oy: y });
+  }
+  // Full silent gravity-relax so the initial drape is ONE silky smooth arc (no ripples!)
+  for (let k = 0; k < 120; k++) {
+    for (let i = 1; i < ROPE_N - 1; i++) {
+      const p = ropeNodes[i];
+      p.y += GRAVITY * 0.65;
+    }
+    solveRopeConstraints();
+  }
+  for (const p of ropeNodes) { p.ox = p.x; p.oy = p.y; }
+  drawRope();
+}
+
+function buildSmoothPath(pts, ox = 0, oy = 0) {
+  if (pts.length < 2) return "";
+  let d = `M ${(pts[0].x + ox).toFixed(1)} ${(pts[0].y + oy).toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = ((pts[i].x + pts[i + 1].x) * 0.5) + ox;
+    const my = ((pts[i].y + pts[i + 1].y) * 0.5) + oy;
+    d += ` Q ${(pts[i].x + ox).toFixed(1)} ${(pts[i].y + oy).toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${(last.x + ox).toFixed(1)} ${(last.y + oy).toFixed(1)}`;
+  return d;
+}
+
+function drawRope() {
+  if (ropeNodes.length < 2) return;
+  const end = ropeNodes[ROPE_N - 1];
+  const prev = ropeNodes[ROPE_N - 2];
+  let deg = 0;
+  if (state.plugged && !plugDrag) {
+    deg = 0;
+  } else {
+    const rawDeg = Math.atan2(end.y - prev.y, end.x - prev.x) * (180 / Math.PI);
+    if (plugDrag) {
+      const dist = Math.hypot(end.x - ropePort.x, end.y - ropePort.y);
+      const align = dist < MAGNET_DIST ? Math.max(0, 1 - dist / MAGNET_DIST) : 0;
+      const target = rawDeg * (1 - align * 0.85);
+      lastPlugAngleDeg = lastPlugAngleDeg + (target - lastPlugAngleDeg) * 0.35;
+      deg = lastPlugAngleDeg;
+    } else {
+      lastPlugAngleDeg = lastPlugAngleDeg + (rawDeg - lastPlugAngleDeg) * 0.35;
+      deg = lastPlugAngleDeg;
+    }
+  }
+  const rad = deg * (Math.PI / 180);
+  // End the cord cleanly inside the tapered strain-relief boot behind the 34px MagSafe 3 head
+  const cordPts = ropeNodes.slice(0, ROPE_N - 1);
+  cordPts.push({ x: end.x - Math.cos(rad) * 26, y: end.y - Math.sin(rad) * 26 });
+  const d = buildSmoothPath(cordPts, 0, 0);
+  cableShadow.setAttribute("d", buildSmoothPath(cordPts, 0, 5));
+  cableOuter.setAttribute("d", d);
+  cableJacket.setAttribute("d", d);
+  cableSheen.setAttribute("d", buildSmoothPath(cordPts, 0, -1.2));
+  ropePlug.style.transform = `translate(${end.x.toFixed(1)}px, ${end.y.toFixed(1)}px) rotate(${deg.toFixed(1)}deg)`;
+}
+
+function solveRopeConstraints() {
+  for (let iter = 0; iter < 20; iter++) {
+    ropeNodes[0].x = ropeAnchor.x;
+    ropeNodes[0].y = ropeAnchor.y;
+    if (plugDrag) {
+      ropeNodes[ROPE_N - 1].x = plugDrag.targetX;
+      ropeNodes[ROPE_N - 1].y = plugDrag.targetY;
+    } else if (state.plugged) {
+      ropeNodes[ROPE_N - 1].x = ropePort.x;
+      ropeNodes[ROPE_N - 1].y = ropePort.y;
+    }
+    for (let i = 0; i < ROPE_N - 1; i++) {
+      const a = ropeNodes[i];
+      const b = ropeNodes[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.0001;
+      const diff = (d - ropeSegLen) / d;
+      const aPinned = (i === 0);
+      const bPinned = (i + 1 === ROPE_N - 1) && (plugDrag || state.plugged);
+      if (aPinned && bPinned) continue;
+      if (aPinned) {
+        b.x -= dx * diff;
+        b.y -= dy * diff;
+      } else if (bPinned) {
+        a.x += dx * diff;
+        a.y += dy * diff;
+      } else {
+        a.x += dx * diff * 0.5;
+        a.y += dy * diff * 0.5;
+        b.x -= dx * diff * 0.5;
+        b.y -= dy * diff * 0.5;
+      }
+    }
+    for (let i = 1; i < ROPE_N; i++) {
+      const p = ropeNodes[i];
+      if (p.y > ropeFloorY) {
+        p.y = ropeFloorY;
+        p.ox += (p.x - p.ox) * 0.25;
+      }
+      if (p.x < 8 && i < ROPE_N) p.x = Math.max(2, p.x);
+    }
+  }
+}
+
+function stepRope() {
+  if (ropeNodes.length < 2) return;
+  let maxMove = 0;
+
+  // Verlet integration
+  for (let i = 1; i < ROPE_N; i++) {
+    const p = ropeNodes[i];
+    if (i === ROPE_N - 1 && (plugDrag || state.plugged)) continue;
+    const vx = (p.x - p.ox) * DAMPING;
+    const vy = (p.y - p.oy) * DAMPING;
+    p.ox = p.x;
+    p.oy = p.y;
+    p.x += vx;
+    p.y += vy + GRAVITY;
+    const m = Math.abs(vx) + Math.abs(vy);
+    if (m > maxMove) maxMove = m;
+  }
+
+  // Pin anchor & active target
+  ropeNodes[0].x = ropeAnchor.x;
+  ropeNodes[0].y = ropeAnchor.y;
+  if (plugDrag) {
+    const end = ropeNodes[ROPE_N - 1];
+    end.x = plugDrag.targetX;
+    end.y = plugDrag.targetY;
+    end.ox = plugDrag.prevX;
+    end.oy = plugDrag.prevY;
+    maxMove = 10;
+  } else if (state.plugged) {
+    const end = ropeNodes[ROPE_N - 1];
+    end.x += (ropePort.x - end.x) * 0.38;
+    end.y += (ropePort.y - end.y) * 0.38;
+    end.ox = end.x;
+    end.oy = end.y;
+    if (Math.hypot(ropePort.x - end.x, ropePort.y - end.y) > 0.3) maxMove = 5;
+  }
+
+  // Distance constraints + soft floor
+  solveRopeConstraints();
+
+  drawRope();
+
+  if (maxMove < 0.25 && !plugDrag) {
+    ropeIdleFrames++;
+    if (ropeIdleFrames > 10) {
+      for (const p of ropeNodes) { p.ox = p.x; p.oy = p.y; }
+      ropeRaf = null;
+      return;
+    }
+  } else {
+    ropeIdleFrames = 0;
+  }
+  ropeRaf = requestAnimationFrame(stepRope);
+}
+
+function wakeRope() {
+  ropeIdleFrames = 0;
+  if (reducedMotion) {
+    initRope();
+    return;
+  }
+  if (!ropeRaf) {
+    ropeRaf = requestAnimationFrame(stepRope);
+  }
+}
+
+function syncRopeTarget() {
+  if (!ropeNodes.length) return;
+  measureRopeGeometry();
+  wakeRope();
+}
+
+function flickPlugOut() {
+  if (!ropeNodes.length) return;
+  const end = ropeNodes[ROPE_N - 1];
+  // Pull back cleanly left & slightly down so the MagSafe tip dangles in clear space
+  end.ox = end.x + 28;
+  end.oy = end.y - 4;
+  wakeRope();
+}
+
+function triggerSnapPop() {
+  ropePlug.classList.add("snap-pop");
+  setTimeout(() => ropePlug.classList.remove("snap-pop"), 320);
+  wakeRope();
+}
+
+ropePlug.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  measureRopeGeometry();
+  const sr = stageEl.getBoundingClientRect();
+  const px = e.clientX - sr.left;
+  const py = e.clientY - sr.top;
+  const end = ropeNodes[ROPE_N - 1] || { x: px, y: py };
+  plugDrag = {
+    id: e.pointerId,
+    startX: px,
+    startY: py,
+    targetX: end.x,
+    targetY: end.y,
+    prevX: end.x,
+    prevY: end.y,
+    moved: false
+  };
+  ropePlug.classList.add("dragging");
+  try { ropePlug.setPointerCapture(e.pointerId); } catch (_) {}
+  wakeRope();
+});
+
+ropePlug.addEventListener("pointermove", e => {
+  if (!plugDrag || e.pointerId !== plugDrag.id) return;
+  const sr = stageEl.getBoundingClientRect();
+  let x = Math.max(14, Math.min(sr.width - 20, e.clientX - sr.left));
+  let y = Math.max(54, Math.min(ropeFloorY, e.clientY - sr.top));
+  if (Math.hypot(x - plugDrag.startX, y - plugDrag.startY) > 6) plugDrag.moved = true;
+
+  // Gentle magnetic pull toward the MagSafe port
+  const dist = Math.hypot(x - ropePort.x, y - ropePort.y);
+  const near = dist < MAGNET_DIST;
+  stageEl.classList.toggle("near-port", near);
+  if (dist < MAGNET_DIST && dist > 1) {
+    const pull = (1 - dist / MAGNET_DIST) * 0.48;
+    x = x + (ropePort.x - x) * pull;
+    y = y + (ropePort.y - y) * pull;
+  }
+
+  // Clamp slightly beyond rope reach so the cord feels real and taut
+  const rdx = x - ropeAnchor.x;
+  const rdy = y - ropeAnchor.y;
+  const maxReach = ropeSegLen * (ROPE_N - 1) * 1.03;
+  const rd = Math.hypot(rdx, rdy);
+  if (rd > maxReach) {
+    x = ropeAnchor.x + (rdx / rd) * maxReach;
+    y = ropeAnchor.y + (rdy / rd) * maxReach;
+  }
+
+  plugDrag.prevX = plugDrag.targetX;
+  plugDrag.prevY = plugDrag.targetY;
+  plugDrag.targetX = x;
+  plugDrag.targetY = y;
+  wakeRope();
+});
+
+function finishPlugDrag(e) {
+  if (!plugDrag || e.pointerId !== plugDrag.id) return;
+  const wasMoved = plugDrag.moved;
+  const distToPort = Math.hypot(plugDrag.targetX - ropePort.x, plugDrag.targetY - ropePort.y);
+  plugDrag = null;
+  ropePlug.classList.remove("dragging");
+  stageEl.classList.remove("near-port");
+
+  if (!wasMoved) {
+    // Clicking an unplugged plug shouldn't auto-plug it — drag it into the port to connect!
+    if (state.plugged) {
+      togglePlug(false);
+      flickPlugOut();
+    } else if (ropeNodes.length) {
+      const end = ropeNodes[ROPE_N - 1];
+      end.ox = end.x - 7;
+      end.oy = end.y - 4;
+      wakeRope();
+    }
+    return;
+  }
+
+  if (distToPort <= SNAP_DIST) {
+    togglePlug(true);
+    triggerSnapPop();
+  } else {
+    const wasPlugged = state.plugged;
+    togglePlug(false);
+    if (wasPlugged) wakeRope();
+    else wakeRope();
+  }
+}
+ropePlug.addEventListener("pointerup", finishPlugDrag);
+ropePlug.addEventListener("pointercancel", finishPlugDrag);
+
+window.addEventListener("resize", () => {
+  if (measureRopeGeometry()) wakeRope();
+});
+if (window.ResizeObserver) {
+  new ResizeObserver(() => {
+    if (measureRopeGeometry()) wakeRope();
+  }).observe(stageEl);
+}
+
+/* Controls */
+el("lid-btn").addEventListener("click", () => toggleLid());
+el("power-btn").addEventListener("click", () => {
+  const next = !state.plugged;
+  togglePlug(next);
+  if (next) triggerSnapPop();
+  else flickPlugOut();
+});
+
+document.querySelectorAll(".chip").forEach(btn => {
+  btn.addEventListener("click", () => typeAndRun(btn.dataset.cmd));
+});
+
+el("sp-input").addEventListener("input", e => updateMatchPreview(e.target.value));
+el("sp-form").addEventListener("submit", e => {
+  e.preventDefault();
+  el("sp-enter").classList.add("flash");
+  setTimeout(() => el("sp-enter").classList.remove("flash"), 180);
+  execCommand(el("sp-input").value);
+});
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.drawerTab = btn.dataset.tab;
+    renderDrawer();
+  });
+});
+
+/* 1-second live countdown ticker */
+timers.tick = setInterval(() => {
+  if (state.armed && !state.paused && state.mode === "timed" && state.secondsLeft > 0) {
+    state.secondsLeft--;
+    if (state.secondsLeft === 0) turnOff("EXPIRY_OFF", "Timer expired — normal sleep restored");
+    else render();
+  } else if (state.armed && state.paused && state.unplugSecsLeft > 0) {
+    state.unplugSecsLeft--;
+    if (state.unplugSecsLeft === 0) turnOff("UNPLUG_DISARM", "Unplugged 30m — disarmed back to defaults");
+    else render();
+  }
+}, 1000);
+
+render();
+requestAnimationFrame(initRope);
+</script>
+</body>
+</html>
